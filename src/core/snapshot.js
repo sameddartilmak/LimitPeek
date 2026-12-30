@@ -150,6 +150,12 @@ function unknownWindow(absence) {
  *   2. capture older, but now < resetsAt              -> known, "as of"
  *   3. now >= resetsAt (or no resetsAt at all)        -> unknown, no meter
  *
+ * One exception to "no resetsAt" (owner, 2026-12-30): the Claude desktop app's
+ * weekly figure names no reset instant and is written only a few times a day,
+ * so it was blank most of the time. It carries `untilMs`, the instant by which
+ * its week has certainly ended, and stays "as of" its own `measuredAtMs` until
+ * then. If the week reset earlier the old figure errs HIGH, never optimistic.
+ *
  * State 2 errs optimistic, because consumption inside a window only ever
  * rises — the same bias ADR-001 rejected for token arithmetic. It is answered
  * with `billableSinceCapture`: billable tokens actually observed in local
@@ -206,8 +212,9 @@ function windowFrom(win, captureFresh, capturedAtMs, now, sinceCaptureBillable, 
   }
 
   // Stale, and with no reset instant there is no way to tell whether the
-  // window it describes is still open. Unusable.
-  if (!Number.isFinite(resetsAtMs)) return unknownWindow('stale');
+  // window it describes is still open. Unusable, unless the source bounds it.
+  const bounded = !Number.isFinite(resetsAtMs) && Number.isFinite(win.untilMs) && now < win.untilMs;
+  if (!Number.isFinite(resetsAtMs) && !bounded) return unknownWindow('stale');
 
   return {
     usedPercentage: win.usedPercentage,
@@ -216,7 +223,7 @@ function windowFrom(win, captureFresh, capturedAtMs, now, sinceCaptureBillable, 
     provenance,
     absence: null,
     resetsAt,
-    capturedAt,
+    capturedAt: bounded && Number.isFinite(win.measuredAtMs) ? new Date(win.measuredAtMs).toISOString() : capturedAt,
     billableSinceCapture: Number.isFinite(sinceCaptureBillable) ? sinceCaptureBillable : null,
   };
 }

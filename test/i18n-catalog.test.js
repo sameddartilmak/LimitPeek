@@ -833,6 +833,9 @@ test.describe('formatting follows the locale main resolved', () => {
     const at = new Date(2026, 8, 3, 9, 5);
     assert.equal(f.clockTime(at), '09:05');
     assert.equal(f.asOf(at.toISOString()), '09:05 itibarıyla');
+    // A figure can outlive its day: then the weekday is said too.
+    assert.equal(f.asOf(at.toISOString(), at.getTime() + 3_600_000), '09:05 itibarıyla');
+    assert.match(f.asOf(at.toISOString(), at.getTime() + 24 * 3_600_000), /^Per 09:05 itibarıyla$/);
     inLocale('en', 'en-US', () => {
       assert.equal(norm(f.clockTime(at)), '9:05 AM');
       assert.equal(norm(f.asOf(at.toISOString())), 'as of 9:05 AM');

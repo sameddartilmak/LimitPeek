@@ -40,6 +40,7 @@ import { el, setAttr, setText } from '../dom.js';
 import {
   asOf,
   clockTime,
+  measuredTime,
   compact,
   countdownRemaining,
   countdownSpoken,
@@ -235,7 +236,7 @@ function valueText(usage: WindowUsage, label: string, now: number): string {
     if (usage.capturedAt) {
       // Speak the capture instant, or a screen reader user hears a bare
       // percentage with none of the staleness the sighted layout carries.
-      parts.push(t('meter.value.measuredAt', { time: clockTime(usage.capturedAt) }));
+      parts.push(t('meter.value.measuredAt', { time: measuredTime(usage.capturedAt, now) }));
       if (typeof usage.billableSinceCapture === 'number' && usage.billableSinceCapture > 0) {
         parts.push(
           t('meter.value.sinceCapture', {
@@ -432,8 +433,8 @@ function createBlock(
         if (asOfLabel) {
           const capturedAt = isStale ? usage.capturedAt : null;
           if (capturedAt) {
-            setText(asOfLabel, asOf(capturedAt));
-            setAttr(asOfLabel, 'title', t('meter.asOfTitle', { time: clockTime(capturedAt) }));
+            setText(asOfLabel, asOf(capturedAt, now));
+            setAttr(asOfLabel, 'title', t('meter.asOfTitle', { time: measuredTime(capturedAt, now) }));
             asOfLabel.hidden = false;
           } else {
             setText(asOfLabel, '');

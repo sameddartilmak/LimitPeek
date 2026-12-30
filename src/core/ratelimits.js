@@ -242,7 +242,8 @@ const WINDOW_MS = {
  *     the bridge's reset instant;
  *   - a sample from before that window: the bridge's figure;
  *   - a sample after that window reset: the desktop's, with no known reset
- *     instant (`windowFrom` accepts that only while the reading is fresh);
+ *     instant (`windowFrom` accepts that only while the reading is fresh, or
+ *     for the weekly figure until `untilMs`, when its week has surely ended);
  *   - a bridge window with no reset instant: the newer stamp.
  *
  * A sample with `noFiveHour` says the plan has no five-hour limit. The result
@@ -264,7 +265,14 @@ function mergeDesktopReading(rl, desktop, now, maxAgeMs = MAX_AGE_MS) {
     const b = bridge ? rl[key] : null;
     const pct = desktop[key];
     if (pct === null) return { win: b || null, desktop: false };
-    const fromDesktop = (resetsAtMs) => ({ win: { usedPercentage: pct, resetsAtMs }, desktop: true });
+    const fromDesktop = (resetsAtMs) => {
+      const win = { usedPercentage: pct, resetsAtMs };
+      if (resetsAtMs === null && key === 'sevenDay' && Number.isFinite(desktop.sevenDayUntilMs)) {
+        win.untilMs = desktop.sevenDayUntilMs;
+        win.measuredAtMs = desktop.atMs;
+      }
+      return { win, desktop: true };
+    };
     if (b && Number.isFinite(b.resetsAtMs)) {
       if (desktop.atMs < b.resetsAtMs - WINDOW_MS[key]) return { win: b, desktop: false };
       if (desktop.atMs >= b.resetsAtMs) return fromDesktop(null);

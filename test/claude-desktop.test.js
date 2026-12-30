@@ -44,7 +44,7 @@ test('the newest sample is the reading, whatever the file order', () => {
   const dir = tmp('hist');
   history(dir, [sample(NOW - 10 * 60000, 44, 18), sample(NOW - 40 * 60000, 20, 15), sample(NOW - 25 * 60000, 30, 16)]);
   assert.deepEqual(desktop.readDesktopPlanUsage({ dirs: [dir], now: NOW }),
-    { atMs: NOW - 10 * 60000, fiveHour: 44, sevenDay: 18 });
+    { atMs: NOW - 10 * 60000, fiveHour: 44, sevenDay: 18, sevenDayUntilMs: NOW - 10 * 60000 + 7 * DAY });
 });
 
 test('a sample for another organization never stands in for Claude Code\'s account', () => {
@@ -64,7 +64,7 @@ test('samples from the future, out of range or malformed are skipped', () => {
     null,
     sample(NOW - 2000, 33, 12),
   ]);
-  assert.deepEqual(desktop.readDesktopPlanUsage({ dirs: [dir], now: NOW }), { atMs: NOW - 2000, fiveHour: 33, sevenDay: 12 });
+  assert.deepEqual(desktop.readDesktopPlanUsage({ dirs: [dir], now: NOW }), { atMs: NOW - 2000, fiveHour: 33, sevenDay: 12, sevenDayUntilMs: NOW - 2000 + 7 * DAY });
 });
 
 test('no file, a torn file or an oversized file is no reading, never a throw', () => {
@@ -185,10 +185,10 @@ test('a sample with no fh field says the plan has no five-hour limit; an unusabl
   const dir = tmp('nofive');
   history(dir, [sample(NOW - HOUR, 0, 30), { t: NOW - 60000, org: ORG, u: { sd: 33 } }]);
   assert.deepEqual(desktop.readDesktopPlanUsage({ dirs: [dir], now: NOW }),
-    { atMs: NOW - 60000, fiveHour: null, sevenDay: 33, noFiveHour: true });
+    { atMs: NOW - 60000, fiveHour: null, sevenDay: 33, noFiveHour: true, sevenDayUntilMs: NOW - 60000 + 7 * DAY });
   history(dir, [sample(NOW - 60000, 140, 33)]);
   assert.deepEqual(desktop.readDesktopPlanUsage({ dirs: [dir], now: NOW }),
-    { atMs: NOW - 60000, fiveHour: null, sevenDay: 33 });
+    { atMs: NOW - 60000, fiveHour: null, sevenDay: 33, sevenDayUntilMs: NOW - 60000 + 7 * DAY });
 });
 
 const WEEK_ONLY = { atMs: NOW - 60000, fiveHour: null, sevenDay: 33, noFiveHour: true };
@@ -235,6 +235,43 @@ test('a later capture naming an open five-hour window brings it back', () => {
   // An idle session re-rendering a window that had already reset does not.
   rl.fiveHour.resetsAtMs = NOW - HOUR;
   assert.equal(mergeDesktopReading(rl, WEEK_ONLY, NOW).fiveHour, null);
+});
+
+/* ------------------------------------- the weekly figure between samples */
+
+// Owner, 2026-12-30: the desktop app writes a few samples a day, and the weekly
+// figure went blank 30 minutes after each one.
+
+function weeklyAt(dir, now) {
+  const missing = { state: 'missing', fiveHour: null, sevenDay: null };
+  const rl = mergeDesktopReading(missing, desktop.readDesktopPlanUsage({ dirs: [dir], now }), now);
+  return buildSnapshot({ now, events: [], rateLimits: rl, enabled: { claude: true } }).providers.find((p) => p.id === 'claude');
+}
+
+test('the weekly figure stays, as of its own time, until its week has surely ended', () => {
+  const dir = tmp('week');
+  const week = (t, sd) => ({ t, org: ORG, u: { sd } });
+  const reset = NOW - 5 * DAY;
+  // Another account's drop says nothing about this one's week.
+  history(dir, [week(reset - DAY, 69), week(reset, 0), week(NOW - DAY, 31), week(NOW, 33),
+    { t: NOW - 2 * DAY, org: OTHER, u: { sd: 90 } }, { t: NOW - DAY, org: OTHER, u: { sd: 1 } }]);
+  assert.equal(desktop.readDesktopPlanUsage({ dirs: [dir], now: NOW }).sevenDayUntilMs, reset + 7 * DAY);
+  const later = weeklyAt(dir, NOW + 20 * HOUR);
+  assert.equal(later.sevenDay.usedPercentage, 33);
+  assert.equal(later.sevenDay.capturedAt, new Date(NOW).toISOString());
+  assert.equal(later.sevenDay.resetsAt, null);
+  assert.equal(later.status, 'stale');
+  assert.equal(stripTiles({ providers: [later] }, NOW + 20 * HOUR)[0].rows[0].percent, 33);
+  // Two days on, that week is over whatever happened in between.
+  assert.equal(weeklyAt(dir, reset + 7 * DAY).sevenDay.usedPercentage, null);
+});
+
+test('a five-hour figure from the desktop app is still dropped once it is stale', () => {
+  const dir = tmp('fivestale');
+  history(dir, [sample(NOW, 40, 33)]);
+  const p = weeklyAt(dir, NOW + HOUR);
+  assert.equal(p.fiveHour.usedPercentage, null);
+  assert.equal(p.sevenDay.usedPercentage, 33);
 });
 
 /* ------------------------------------------------------------------ Cowork */

@@ -34,6 +34,7 @@ const MAX_HISTORY_BYTES = 4 * 1024 * 1024;
 const MAX_CLAUDE_JSON_BYTES = 16 * 1024 * 1024;
 /** A sample stamped in the future beyond clock skew is not believed. */
 const FUTURE_SKEW_MS = 5 * 60 * 1000;
+const WEEK_MS = 7 * 24 * 60 * 60 * 1000;
 /** Bounds on the Cowork layout walk: a handful of sessions is normal. */
 const MAX_COWORK_ROOTS = 500;
 
@@ -134,6 +135,23 @@ function readHistory(file) {
 }
 
 /**
+ * The latest instant the weekly window of a sample can still be open.
+ *
+ * A sample names no reset instant. Within one week usage only grows, so a
+ * figure LOWER than the one before it means a reset fell between the two: that
+ * week ends at most seven days after the later of them. With no such drop on
+ * record, seven days after the sample itself is the bound. An upper bound, not
+ * a reset instant: it is never shown as a countdown.
+ */
+function weekEndsBy(points, atMs) {
+  const seen = points.filter((p) => p.t <= atMs).sort((a, b) => a.t - b.t);
+  for (let i = seen.length - 1; i > 0; i--) {
+    if (seen[i].sd < seen[i - 1].sd) return Math.min(atMs, seen[i].t) + WEEK_MS;
+  }
+  return atMs + WEEK_MS;
+}
+
+/**
  * The newest plan-usage sample across the desktop data directories.
  *
  * @param {object} opts
@@ -141,16 +159,20 @@ function readHistory(file) {
  * @param {number}  opts.now
  * @param {string|null} [opts.org]   Claude Code's organization id; when known,
  *                                   samples for any other org are ignored
- * @returns {{ atMs:number, fiveHour:number|null, sevenDay:number|null, noFiveHour?:true }|null}
+ * @returns {{ atMs:number, fiveHour:number|null, sevenDay:number|null, noFiveHour?:true, sevenDayUntilMs?:number }|null}
  *   `noFiveHour` is set when the sample states a weekly figure and has no `fh`
  *   field at all: the account's plan has no five-hour limit (owner, 2026-12-30,
  *   Claude Ultra). A plan that has one writes `fh: 0` between windows, so a
  *   missing field is a statement; an `fh` that is present but unusable is not.
+ *   `sevenDayUntilMs` is the instant by which the weekly window this sample
+ *   describes has certainly ended; see `weekEndsBy`.
  */
 function readDesktopPlanUsage(opts) {
   const now = Number.isFinite(opts.now) ? opts.now : Date.now();
   const org = typeof opts.org === 'string' && opts.org ? opts.org : null;
   let best = null;
+  let bestOrg;
+  const weeks = new Map();
   for (const dir of opts.dirs || []) {
     const samples = readHistory(path.join(dir, 'plan-usage-history.json'));
     if (!samples) continue;
@@ -161,12 +183,18 @@ function readDesktopPlanUsage(opts) {
       const fiveHour = percent(s.u.fh);
       const sevenDay = percent(s.u.sd);
       if (fiveHour === null && sevenDay === null) continue;
+      if (sevenDay !== null) {
+        if (!weeks.has(s.org)) weeks.set(s.org, []);
+        weeks.get(s.org).push({ t: s.t, sd: sevenDay });
+      }
       if (!best || s.t > best.atMs) {
         best = { atMs: s.t, fiveHour, sevenDay };
+        bestOrg = s.org;
         if (sevenDay !== null && !('fh' in s.u)) best.noFiveHour = true;
       }
     }
   }
+  if (best && best.sevenDay !== null) best.sevenDayUntilMs = weekEndsBy(weeks.get(bestOrg), best.atMs);
   return best;
 }
 

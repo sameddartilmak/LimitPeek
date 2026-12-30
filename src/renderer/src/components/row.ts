@@ -44,6 +44,7 @@ import {
   agoSpoken,
   burnRate,
   clockTime,
+  measuredTime,
   compact,
   countdown,
   mixWithin,
@@ -940,7 +941,7 @@ export function createRow(provider: ProviderSnapshot, ctx: RowContext, now: numb
     for (const [usage, key] of [[p.fiveHour, 'meter.window5h.label'], [p.sevenDay, 'meter.window7d.label']] as const) {
       if (!usage || !isDrawable(usage)) continue;
       if (usage.capturedAt) {
-        lines.push(t('row.note.measuredAt', { window: t(key), time: clockTime(usage.capturedAt) }));
+        lines.push(t('row.note.measuredAt', { window: t(key), time: measuredTime(usage.capturedAt, Date.now()) }));
       }
     }
     if (p.lastGoodAt && lines.length === 0 && p.status !== 'ok') {

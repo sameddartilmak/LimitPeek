@@ -143,8 +143,15 @@ export function sinceCapture(value: number): string {
 }
 
 /** "14:10 itibarıyla" / "as of 2:10 PM" — the instant a stale percentage was actually true. */
-export function asOf(iso: string): string {
-  return t('time.asOf', { time: clockTime(iso) });
+export function asOf(iso: string, now?: number): string {
+  return t('time.asOf', { time: now === undefined ? clockTime(iso) : measuredTime(iso, now) });
+}
+
+/** The clock of a measurement, with its weekday when that was not today. */
+export function measuredTime(iso: string, now: number): string {
+  return new Date(iso).toDateString() === new Date(now).toDateString()
+    ? clockTime(iso)
+    : clockTimeWithDay(iso);
 }
 
 /**
