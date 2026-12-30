@@ -150,15 +150,25 @@ test.describe('it refuses to print a percentage it cannot defend', () => {
     assert.equal(/%\d/.test(text.split('\n')[1]), false, 'no number may survive on that line');
   });
 
-  test('a null window, a null percentage and a disconnected provider all read alike', () => {
+  test('a null percentage and a disconnected provider all read alike', () => {
     for (const over of [
-      { fiveHour: null },
       { fiveHour: { usedPercentage: null, certainty: 'known', resetsAt: null } },
       { connected: false },
     ]) {
       const text = buildTooltip(snap([row(over)]), NOW);
       assert.ok(text.includes(`${FIVE_LABEL}: ${NO_PERCENT}`), `${JSON.stringify(over)} -> ${text}`);
     }
+  });
+
+  test('a plan with no five-hour limit has no five-hour line', () => {
+    // Owner, 2026-12-30 (Claude Ultra): a null window beside a weekly one means
+    // the limit does not exist, so "bilinmiyor" would be a false claim.
+    const text = buildTooltip(snap([row({ fiveHour: null })]), NOW);
+    assert.equal(text.includes(FIVE_LABEL), false, text);
+    assert.ok(text.includes(WEEK_LABEL), text);
+    // With neither window there is still something to say: we have no figure.
+    const none = buildTooltip(snap([row({ fiveHour: null, sevenDay: null })]), NOW);
+    assert.ok(none.includes(`${FIVE_LABEL}: ${NO_PERCENT}`), none);
   });
 
   test('the weekly line gets the same treatment, independently of the 5h one', () => {

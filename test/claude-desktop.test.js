@@ -6,7 +6,11 @@ const os = require('node:os');
 const path = require('node:path');
 
 const desktop = require('../src/core/claude-desktop');
-const { mergeDesktopReading } = require('../src/core/ratelimits');
+const { mergeDesktopReading, retainClaudeFigures } = require('../src/core/ratelimits');
+const { buildSnapshot } = require('../src/core/snapshot');
+const { stripTiles } = require('../src/core/strip-tiles');
+const { traySpecFromSnapshot } = require('../src/core/tray-spec');
+const { tooltipParts } = require('../src/core/tray-tooltip');
 const { scan } = require('../src/core/scan/scanner');
 const archiveMod = require('../src/core/scan/archive');
 const agg = require('../src/core/aggregate');
@@ -170,6 +174,67 @@ test('with no Claude Code capture at all, the desktop sample is the reading', ()
 test('no desktop sample leaves the bridge reading untouched', () => {
   const rl = bridge(NOW - HOUR, 10, 10, 'stale');
   assert.equal(mergeDesktopReading(rl, null, NOW), rl);
+});
+
+/* ------------------------------------------- a plan with no five-hour limit */
+
+// Owner, 2026-12-30: on Claude Ultra the desktop app's samples carry `sd` only,
+// and the panel kept showing a five-hour window from a capture weeks old.
+
+test('a sample with no fh field says the plan has no five-hour limit; an unusable fh does not', () => {
+  const dir = tmp('nofive');
+  history(dir, [sample(NOW - HOUR, 0, 30), { t: NOW - 60000, org: ORG, u: { sd: 33 } }]);
+  assert.deepEqual(desktop.readDesktopPlanUsage({ dirs: [dir], now: NOW }),
+    { atMs: NOW - 60000, fiveHour: null, sevenDay: 33, noFiveHour: true });
+  history(dir, [sample(NOW - 60000, 140, 33)]);
+  assert.deepEqual(desktop.readDesktopPlanUsage({ dirs: [dir], now: NOW }),
+    { atMs: NOW - 60000, fiveHour: null, sevenDay: 33 });
+});
+
+const WEEK_ONLY = { atMs: NOW - 60000, fiveHour: null, sevenDay: 33, noFiveHour: true };
+
+test('an old capture never puts a five-hour window on a plan without one', () => {
+  const old = bridge(NOW - 36 * DAY, 16, 55, 'stale');
+  old.fiveHour.resetsAtMs = null;
+  old.sevenDay.resetsAtMs = null;
+  for (const rl of [old, bridge(NOW - HOUR, 16, 20, 'stale'), { state: 'missing', fiveHour: null, sevenDay: null }]) {
+    const out = mergeDesktopReading(rl, WEEK_ONLY, NOW);
+    assert.equal(out.fiveHour, null);
+    assert.equal(out.fiveHourNotInPlan, true);
+    assert.equal(out.sevenDay.usedPercentage, 33);
+    // Through the rest of the collector's path to what every surface reads.
+    const kept = retainClaudeFigures(out, { fiveHour: { usedPercentage: 16, resetsAtMs: H5 }, sevenDay: null }, NOW).rateLimits;
+    const claude = buildSnapshot({ now: NOW, events: [], rateLimits: kept, enabled: { claude: true } })
+      .providers.find((p) => p.id === 'claude');
+    assert.equal(claude.fiveHour, null);
+    assert.equal(claude.sevenDay.usedPercentage, 33);
+    assert.equal(claude.status, 'ok');
+    const only = { providers: [claude] };
+    assert.deepEqual(stripTiles(only, NOW)[0].rows.map((r) => r.kind), ['sevenDay']);
+    assert.equal(traySpecFromSnapshot(only, NOW).usedPercentage, 33);
+    assert.equal(tooltipParts(only, NOW).five, null);
+  }
+});
+
+test('the last five hours of tokens stay in the details, without a percentage', () => {
+  // Owner, 2026-12-30: "veri kalsın ama yüzde olarak gözükmesin".
+  const events = [{ ts: NOW - HOUR, model: 'claude-opus-5', input: 1000, output: 500, cacheRead: 0, cacheWrite: 0, cw5: 0, cw1h: 0, key: 'k1', id: 'k1' }];
+  const snap = (rateLimits) => buildSnapshot({ now: NOW, events, rateLimits, enabled: { claude: true } }).providers.find((p) => p.id === 'claude');
+  const without = snap(mergeDesktopReading({ state: 'missing', fiveHour: null, sevenDay: null }, WEEK_ONLY, NOW));
+  const withFive = snap(mergeDesktopReading({ state: 'missing', fiveHour: null, sevenDay: null }, { atMs: NOW - 60000, fiveHour: 5, sevenDay: 33 }, NOW));
+  assert.equal(without.fiveHour, null);
+  assert.ok(without.tokens.billable > 0);
+  assert.deepEqual(without.tokens, withFive.tokens);
+  assert.deepEqual(without.byModel, withFive.byModel);
+  assert.equal(without.burnRatePerHour, withFive.burnRatePerHour);
+});
+
+test('a later capture naming an open five-hour window brings it back', () => {
+  const rl = bridge(NOW - 1000, 12, 34);
+  assert.equal(mergeDesktopReading(rl, WEEK_ONLY, NOW).fiveHour.usedPercentage, 12);
+  // An idle session re-rendering a window that had already reset does not.
+  rl.fiveHour.resetsAtMs = NOW - HOUR;
+  assert.equal(mergeDesktopReading(rl, WEEK_ONLY, NOW).fiveHour, null);
 });
 
 /* ------------------------------------------------------------------ Cowork */

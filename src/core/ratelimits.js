@@ -245,8 +245,13 @@ const WINDOW_MS = {
  *     instant (`windowFrom` accepts that only while the reading is fresh);
  *   - a bridge window with no reset instant: the newer stamp.
  *
+ * A sample with `noFiveHour` says the plan has no five-hour limit. The result
+ * then has `fiveHour: null` and `fiveHourNotInPlan: true`, and the snapshot
+ * shows no five-hour window at all. Only a LATER capture naming a window that
+ * was open when it was taken outranks that (the user changed plan back).
+ *
  * @param {object} rl       result of `readClaudeRateLimits()`
- * @param {{atMs:number, fiveHour:number|null, sevenDay:number|null}|null} desktop
+ * @param {{atMs:number, fiveHour:number|null, sevenDay:number|null, noFiveHour?:true}|null} desktop
  * @param {number} now
  * @returns {object} the reading to use, same shape as `rl`
  */
@@ -270,7 +275,13 @@ function mergeDesktopReading(rl, desktop, now, maxAgeMs = MAX_AGE_MS) {
     return fromDesktop(null);
   };
 
-  const five = slot('fiveHour');
+  const b5 = bridge ? rl.fiveHour : null;
+  const bridgeNamesFive = !!b5 && bridgeAtMs !== null && bridgeAtMs >= desktop.atMs
+    && typeof b5.usedPercentage === 'number'
+    && Number.isFinite(b5.resetsAtMs) && b5.resetsAtMs > bridgeAtMs;
+  const notInPlan = desktop.noFiveHour === true && !bridgeNamesFive;
+
+  const five = notInPlan ? { win: null, desktop: true } : slot('fiveHour');
   const seven = slot('sevenDay');
   if (!five.desktop && !seven.desktop) return rl;
   // Both sources were seen; the reading is as current as the newer of them.
@@ -284,6 +295,7 @@ function mergeDesktopReading(rl, desktop, now, maxAgeMs = MAX_AGE_MS) {
     fiveHour: five.win,
     sevenDay: seven.win,
     source: 'desktop',
+    ...(notInPlan ? { fiveHourNotInPlan: true } : {}),
   };
 }
 

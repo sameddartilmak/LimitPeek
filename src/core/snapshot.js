@@ -681,7 +681,11 @@ function buildSnapshot(input) {
   // decided in windowFrom, which reaches its 'rolled-over' branch only with a
   // NON-null percentage and so never consults this stamp.
   const claudeStamp = { absence: rl.state === 'fresh' ? 'awaiting-report' : 'no-capture' };
-  const fiveHour = windowFrom(rl.fiveHour, captureFresh, capturedAtMs, now, sinceCapture, claudeStamp);
+  // A plan with no five-hour limit has no such window: null, so no surface
+  // draws one, rather than an unknown window that reads as "we lost it".
+  const fiveHour = rl.fiveHourNotInPlan === true
+    ? null
+    : windowFrom(rl.fiveHour, captureFresh, capturedAtMs, now, sinceCapture, claudeStamp);
   const sevenDay = windowFrom(rl.sevenDay, captureFresh, capturedAtMs, now, sinceCapture, claudeStamp);
 
   // Token window: anchored to the real reset instant whenever that instant is

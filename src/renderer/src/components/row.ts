@@ -994,7 +994,7 @@ export function createRow(provider: ProviderSnapshot, ctx: RowContext, now: numb
     // a provider with no five-hour window drives an empty ring, not a donut.
     const title = inSheet ? p.displayName : t('row.gripTitle', { name: p.displayName });
     const trayNote = tray && !inSheet
-      ? p.connected && p.fiveHour != null
+      ? p.connected && (p.fiveHour != null || p.sevenDay != null)
         ? t('row.gripTray')
         : t('row.gripTrayNoData')
       : '';

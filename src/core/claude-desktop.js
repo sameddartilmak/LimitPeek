@@ -141,7 +141,11 @@ function readHistory(file) {
  * @param {number}  opts.now
  * @param {string|null} [opts.org]   Claude Code's organization id; when known,
  *                                   samples for any other org are ignored
- * @returns {{ atMs:number, fiveHour:number|null, sevenDay:number|null }|null}
+ * @returns {{ atMs:number, fiveHour:number|null, sevenDay:number|null, noFiveHour?:true }|null}
+ *   `noFiveHour` is set when the sample states a weekly figure and has no `fh`
+ *   field at all: the account's plan has no five-hour limit (owner, 2026-12-30,
+ *   Claude Ultra). A plan that has one writes `fh: 0` between windows, so a
+ *   missing field is a statement; an `fh` that is present but unusable is not.
  */
 function readDesktopPlanUsage(opts) {
   const now = Number.isFinite(opts.now) ? opts.now : Date.now();
@@ -157,7 +161,10 @@ function readDesktopPlanUsage(opts) {
       const fiveHour = percent(s.u.fh);
       const sevenDay = percent(s.u.sd);
       if (fiveHour === null && sevenDay === null) continue;
-      if (!best || s.t > best.atMs) best = { atMs: s.t, fiveHour, sevenDay };
+      if (!best || s.t > best.atMs) {
+        best = { atMs: s.t, fiveHour, sevenDay };
+        if (sevenDay !== null && !('fh' in s.u)) best.noFiveHour = true;
+      }
     }
   }
   return best;

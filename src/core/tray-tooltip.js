@@ -264,7 +264,7 @@ function windowLine(label, provider, key, now) {
  * countdown can no longer be dropped separately from the figure it describes.
  * `week` is null only when there is no provider to describe at all.
  *
- * @returns {{head:string, five:string, week:string|null}}
+ * @returns {{head:string, five:string|null, week:string|null}}
  */
 function tooltipParts(snapshot, now = Date.now()) {
   const provider = leadProvider(snapshot);
@@ -288,7 +288,11 @@ function tooltipParts(snapshot, now = Date.now()) {
   // Identical treatment, on purpose. The weekly window resets far more rarely,
   // which makes it easier to forget and no less wrong when it happens — and
   // its countdown is the one the user asked for.
-  const five = windowLine(fiveLabel(), provider, 'fiveHour', now);
+  // No five-hour window beside a weekly one: the plan has no such limit, so
+  // there is no line for it (`bilinmiyor` would claim we lost the figure).
+  const five = provider.fiveHour === null && provider.sevenDay
+    ? null
+    : windowLine(fiveLabel(), provider, 'fiveHour', now);
   const week = windowLine(weekLabel(), provider, 'sevenDay', now);
 
   return { head, five, week };
